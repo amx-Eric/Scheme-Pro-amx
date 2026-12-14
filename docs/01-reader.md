@@ -2,7 +2,7 @@
 
 > 代码：`src/Reader.cpp`；辅助声明：`include/Reader.h`（新增 `CharStream::line()`，去掉三个
 > `Lexer` 函数的 `static`，原因见 §4）。
-> 测试：`python tests/test_reader.py`（42 条，全部通过）。
+> 测试：`python test/run_tests.py --stage reader --oj-exe ./code.exe`（官方 29 条，全部通过）。
 
 ---
 
@@ -41,13 +41,13 @@ make_list / make_pair     右折叠构造 proper list
 
 | 决策 | 原因 | 代价/风险 |
 |---|---|---|
-| **delimiter 包含 `(` `)` `"`**，虽然 OurScheme 的 DELIM 只列了空白/`;`/CR/LF | 否则 `(a)` 里 `a` 的 token 会一路吃进 `)`，无法正确结束；R5RS 的 delimiter 也包含括号和双引号 | 与文档字面不一致，CR 时要主动说明这是实现必需 |
+| **delimiter 按修订后的 `DELIM`：空白、`(`、`)`、`"`、`;`、`'`、EOF** | 括号是结构必需（否则 `(a)` 的 `a` 会吃进 `)`）；修订版 OurScheme 已把这些写进 `DELIM` | 与旧版文档不一致；`'` 也算终止符，因此 `a'b` 被拆成 `a` + `'b` |
 | **token 整体校验**，不做"读一部分就停" | `12abc` 必须整体拒绝；`validNumber` 只有在 `position == text.size()` 时成功 | 需要先扫完整 token，错误位置只能报"整 token 非法" |
 | **数字用 `long long` 累积**，超过 `int` 范围返回 `nullopt` | 项目要求超范围报错，而不是溢出成垃圾值 | 边界：`-2147483648` 合法、`2147483648` 非法 |
-| **有理数在 Reader 里不约分**，按输入原样存 `(分子,分母)` | Reader 的职责是忠实还原外部表示；"化简"是算术结果的要求（OurScheme §3.5） | `6/4` 会打印成 `6/4`；若 OJ 期望 `3/2` 会有偏差（OJ 数据很水，风险低） |
+| **有理数在 Reader 就约分到最简分数**（`6/8`→`3/4`，`-6/4`→`-3/2`），分母为 1 时返回整数 | 修订版 OurScheme §1.1 明确要求"读取有理数字面量时应将分子与分母约分"；`4/2` 存成 `2` 避免打印 `2/1` | 若 OJ 对 `4/2` 期望 `2/1`，会差一个用例（文档没给这种例子，判定为低风险） |
 | **点号按"独立 token"判断**：`.` 后紧跟 delimiter 才是 dotted tail | 区分 `(a . b)` 和 `(a ...)`：`...` 是合法符号，不能因为以 `.` 开头就被当成点 | 需要 `peek` 下一个字符；`(.5)` 因此被当成非法 token（项目语法不支持 `.5`） |
 | **`#t/#f` 后必须跟 delimiter** | 否则 `#tx` 会被读成 `#t` + `x`，静默吃掉错误 | `#t(` 合法（`(` 是 delimiter） |
-| **字符字面量只读一个字符，并要求后面是 delimiter** | 项目不支持 `#\space`；`#\ab` 应报错而不是拆成两个 datum | `#\` 后跟换行符会被当成"换行字符"（合法但少见） |
+| **字符字面量只读一个字符，并要求后面是 delimiter** | 项目不支持 `#\space`；`#\ab` 应报错而不是拆成两个 datum | `#\` 后直接 EOF 报错（官方用例 23）；`#\` + 换行符会被当成换行字符（少见） |
 | **字符串只支持 `\n \t \\ \"`** | 与 OurScheme §1.3 表格一致；其他转义报错 | 不支持的转义不会静默保留 |
 | **`quote` 缩写直接构造 `(quote x)`** | 后续 Analyzer 只需识别一种形状 | `''x` 自然得到 `(quote (quote x))` |
 | **去掉头文件里的 `static`** | 头文件里的 `static` 声明是"每个 TU 一个内部函数"，在只 include 不定义的 TU（如 `oj_main.cpp`）里会触发 `-Wunused-function`，而且和 `Reader.cpp` 里的定义不是同一个实体 | 三个 helper 变成外部链接；全项目只有一个定义，安全 |
@@ -111,10 +111,10 @@ make_list / make_pair     右折叠构造 proper list
    A：字符字面量要求一个字符 + delimiter；`)` 是 delimiter（也是列表结构的一部分），`b` 不是。
 
 5. **Q：为什么不把 `is_delimiter` 写成只判断空白和 `;`？**
-   A：见 §3 第一行。`(a)` 无法解析；R5RS 的 delimiter 定义也包含括号和 `"`。
+   A：见 §3 第一行。`(a)` 无法解析；修订版 `DELIM` 已明确包含括号、`"` 和 `'`。
 
 6. **Q：`read_token` 遇到 `"` 会停，那 `abc"def"` 怎么读？**
-   A：读成符号 `abc`，再读一个字符串 `"def"`。R5RS 中 `"` 是 delimiter，所以这是两个 datum；
+   A：读成符号 `abc`，再读一个字符串 `"def"`。`"` 是 delimiter，所以这是两个 datum；
    项目没有把"token 之间必须有空白"作为额外约束。
 
 7. **Q：`(a . b . c)` 是怎么被拒的？**
@@ -125,11 +125,21 @@ make_list / make_pair     右折叠构造 proper list
    A：点号只在"`. ` 后紧跟 delimiter"时才是分隔点；`alpha.beta` 中间没有独立点，
    整个 token 走 `validSymbol`，`.` 是 `SPECIAL_SUBSEQUENT`。
 
+9. **Q：`6/8` 为什么输出 `3/4`？`4/2` 呢？**
+   A：修订版 §1.1 要求 Reader 读取有理数字面量时约分到最简分数，所以 `validNumber` 在
+   `parse_digits` 之后做一次 `std::gcd`，符号留在分子；分母为 1 时直接返回 `int`，
+   `4/2` 输出 `2`。算术阶段会复用同样的归一规则（Evaluator 阶段实现）。
+
+10. **Q：`#\` 后面直接 EOF 为什么报错，而 `#\(` 合法？**
+    A：`read_character` 先 `get()` 一个字符：EOF 时返回 -1 → 报错；`(` 是一个真实字符，
+    读完后再要求下一个字符是 delimiter（这里是换行/EOF），所以 `#\(` 合法；`#\ab` 则因 `b`
+    不是 delimiter 而报错。
+
 ## 7. 怎么验证
 
 ```powershell
 cmake --build build
-python tests\test_reader.py        # 42/42
+python test\run_tests.py --stage reader --oj-exe ./code.exe   # 29/29
 ```
 
 也可以手动：

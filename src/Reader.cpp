@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstdint>
 #include <limits>
+#include <numeric>
 #include <string>
 #include <utility>
 #include <vector>
@@ -123,13 +124,14 @@ namespace Lexer {
         return ch == '+' || ch == '-';
     }
 
-    // Token terminators.  OurScheme lists whitespace, ';', CR and LF; '(' and ')'
-    // are structurally required too (otherwise "(a)" could never be read), and
-    // '"' terminates a token in the same way R5RS does.
+    // Token terminators.  OurScheme's DELIM rule (revised 2026-12) is:
+    //   EOF | WHITESPACE | '(' | ')' | '"' | ';' | '\''
+    // EOF is handled by the caller (peek() == -1), everything else lives here.
     bool CharSets::is_delimiter(char ch)
     {
         const unsigned char c = static_cast<unsigned char>(ch);
-        return std::isspace(c) || ch == ';' || ch == '(' || ch == ')' || ch == '"';
+        return std::isspace(c) || ch == ';' || ch == '(' || ch == ')' ||
+               ch == '"' || ch == '\'';
     }
 
     bool digit_check(size_t radix, char ch)
@@ -229,8 +231,18 @@ namespace Lexer {
         const auto denominator = parse_digits(denominator_text, kIntMax);
         if (!denominator || *denominator == 0) return std::nullopt;
 
-        const long long value = negative ? -*numerator : *numerator;
-        return std::make_pair(static_cast<int>(value), static_cast<int>(*denominator));
+        long long value = negative ? -*numerator : *numerator;
+        long long divisor = static_cast<long long>(*denominator);
+
+        // OurScheme requires rational literals to be stored in lowest terms:
+        // 6/8 -> 3/4, -6/4 -> -3/2.  gcd works on magnitudes; the sign stays
+        // on the numerator because the denominator is an unsigned digit string.
+        const long long common = std::gcd(value < 0 ? -value : value, divisor);
+        value /= common;
+        divisor /= common;
+
+        if (divisor == 1) return static_cast<int>(value);          // 4/2 -> 2
+        return std::make_pair(static_cast<int>(value), static_cast<int>(divisor));
     }
 }
 

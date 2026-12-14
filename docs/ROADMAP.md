@@ -3,8 +3,9 @@
 > 这份文档是"项目地图 + 学习计划"，不是答案。每完成一个阶段，我们会在 `docs/` 下补一份该阶段的
 > 讲解与 CR 问答，并对照 OJ 协议自测。
 >
-> 当前状态（2026-12-12）：仓库是助教发放的 **starter 骨架**，所有实现文件都是 `TODO`/`throw`；
-> 唯一已完成并验证的是 **Subtask 0（CMakeLists.txt）**。
+> 当前状态（2026-12-14）：已合并助教的远程更新（官方 `test/` 套件 + 修订版 DELIM/约分规则 +
+> `oj_main.cpp` 修正）。**Subtask 0 与 Subtask 1（Reader）已完成**：官方 reader 用例 29/29 通过；
+> 其余阶段仍是骨架里的 `TODO`。
 
 ---
 
@@ -137,8 +138,9 @@ CR 会被问：为什么 `SCHEME_LIB` 用 `PUBLIC` 链 `UTILITY`？`PRIVATE`/`IN
 推荐实现顺序（也是我们学习顺序）：
 
 1. `CharSets` 一组判定函数（对照 OurScheme 1.1/1.2 的 regex 表）；
-2. token 扫描（在 delimiter 处结束，**括号也必须算终止符**，文档 DELIM 表里漏写了括号）；
-3. `validNumber`（radix → 符号位 → 数字体 → 可选 `/` 分母；`int64` 累积后检查 `int` 范围）；
+2. token 扫描（在 delimiter 处结束；修订版 `DELIM` 已明确包含空白、`;`、`(`、`)`、`"`、`'`、EOF）；
+3. `validNumber`（radix → 符号位 → 数字体 → 可选 `/` 分母；`int64` 累积后检查 `int` 范围；
+   有理数按修订版要求约分到最简分数，分母为 1 时存成整数）；
 4. `validSymbol`；
 5. `read_datum`：跳过 trivia → 分派 → 列表/点对递归 → quote 缩写。
 
@@ -206,17 +208,20 @@ CR 必答：`(cond (test))` 为什么要临时变量？`=>` 的过程什么时�
 
 ## 4. 测试与自测策略
 
-OJ 数据"基本很水"，但 CR 会追问边界。建议 `tests/` 下按阶段放用例：
+**官方测试套件已随 2026-12-14 的远程更新进入仓库**（`test/`，共 5 个阶段）。它只用黑盒协议
+（`./code` 的四种模式 + `./build/SCHEME_INT`），不依赖你的内部 AST 类名，所以可以直接当验收标准：
 
-```text
-tests/reader/*.scm        每行/多行 datum → 期望输出（READER 模式）
-tests/evaluator/*.scm     表达式 → 期望值（EVALUATOR 模式）
-tests/integration/*.scm   含 let/cond/宏 → 期望值（INTEGRATION 模式）
+```powershell
+python test\run_tests.py --stage reader --oj-exe ./code.exe -v        # 当前已完成
+python test\run_tests.py --stage analyzer --oj-exe ./code.exe -v
+python test\run_tests.py --stage evaluator --driver oj -v             # 未接 REPL 前
+python test\run_tests.py --stage evaluator -v                         # 接 REPL 后
+python test\run_tests.py -v                                           # 全量
 ```
 
-用一个 `tests/run.ps1`（或 Python）驱动 `code.exe`，对比 stdout。每个 Weird 边界一条用例：
-`12abc`、`(a . b c)`、`#t` 后无分隔、`"a\q"`、`'`、嵌套引号、`.5`、`+.`、`(...`、
-`(cond)`、`(letrec () 1)`、`(and)`、宏零次/多次/嵌套重复、卫生性示例。
+用例边界可以看 `test/cases/`：reader 29 条、analyzer 5 条、evaluator 11 条、expander 8 条、
+integration 4 条。OJ 隐藏测试比它更全，所以 CR 追问的边界（`12abc`、`(a . b c)`、`#tfoo`、
+`1/-2`、`4/2`、`(cond)` 等）仍然要能自己解释。
 
 ---
 
