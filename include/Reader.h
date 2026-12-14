@@ -4,6 +4,7 @@
 
 #ifndef SCHEME_PRO_READER_H
 #define SCHEME_PRO_READER_H
+#include <cstddef>
 #include <iostream>
 #include <optional>
 #include <string>
@@ -34,9 +35,9 @@ namespace Lexer{
     /**
      * @brief  the following functions are used to validate symbols and numbers in the Scheme language.
      */
-    static bool validSymbol(const std::string& symbol);
-    static std::optional< std::variant<int,std::pair<int,int>>> validNumber(const std::string& number);
-    static bool digit_check(size_t radix,char ch);
+    [[nodiscard]] bool validSymbol(const std::string& symbol);
+    [[nodiscard]] std::optional< std::variant<int,std::pair<int,int>>> validNumber(const std::string& number);
+    [[nodiscard]] bool digit_check(size_t radix,char ch);
 }
 namespace Reader
 {
@@ -55,6 +56,7 @@ namespace Reader
         explicit CharStream(std::istream&);
         [[nodiscard]]int peek() const;
         int get();
+        [[nodiscard]] int line() const { return line_; }
     private:
         std::istream& in_;
         int line_ = 1;
