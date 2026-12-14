@@ -63,10 +63,10 @@ R5RS 官方文本受版权保护。为避免大量转载标准原文，本文使
 边界行为：
 
 - 非法 radix 数字、数字 token 中混入非法字符会报错。
-- 有理数分母不能为零,按无符号整数部分解析；
+- 有理数分母不能为零,按无符号整数部分解析；Reader 读取有理数字面量时应将分子与分母约分到最简分数（例如 `6/8` 存储并输出为 `3/4`，`-6/4` 存储并输出为 `-3/2`）；
 - 整数、有理数分子或分母在超出实现范围时不能假设可安全表示；应作为错误处理，而不是依赖整数溢出
 - 有理数的约分、运算中间值和最终值是不同的边界。即使输入分子/分母可表示，**中间运算也可能超范围**。
-- 布尔字面量必须在合法 delimiter（见下形式化内容中，4个主要是除掉EOF） 处结束。
+- 布尔字面量必须在合法 delimiter（见下形式化规则中的 `DELIM`）处结束。
 - `+`、`-` 作为标识符/运算符名称与带符号数字的识别，要由 Reader 的 token 规则决定；在任意表达式里添加空格很可能改变 token 解析
 
 数字 token 的分类：
@@ -93,8 +93,8 @@ R5RS 官方文本受版权保护。为避免大量转载标准原文，本文使
 > `|` 表示选择，例如 `a|b` 表示 `a` 或 `b`。
 
 ```text
-DELIM      := EOF | space | 
- ';' | '\r' | '\n' 
+WHITESPACE := ' ' | '\t' | '\r' | '\n'     ; 及其他 ASCII 空白字符
+DELIM      := EOF | WHITESPACE | '(' | ')' | '"' | ';' | '\''
 BOOL       := '#t' | '#f'                  ; 仅小写
 RADIX      := '#b' | '#o' | '#d' | '#x'    ; 仅小写
 SIGN       := '+' | '-'
@@ -103,12 +103,12 @@ BIN_DIGIT  := [01]
 OCT_DIGIT  := [0-7]
 HEX_DIGIT  := [0-9A-Fa-f]
 
-INT10      := [SIGN]? DEC_DIGIT+
+INT10      := ['#d']? [SIGN]? DEC_DIGIT+
 INT2       := '#b' [SIGN]? BIN_DIGIT+
 INT8       := '#o' [SIGN]? OCT_DIGIT+
 INT16      := '#x' [SIGN]? HEX_DIGIT+
 
-RAT10      := [SIGN]? DEC_DIGIT+ '/' DEC_DIGIT+
+RAT10      := ['#d']? [SIGN]? DEC_DIGIT+ '/' DEC_DIGIT+
 RAT2       := '#b' [SIGN]? BIN_DIGIT+ '/' BIN_DIGIT+
 RAT8       := '#o' [SIGN]? OCT_DIGIT+ '/' OCT_DIGIT+
 RAT16      := '#x' [SIGN]? HEX_DIGIT+ '/' HEX_DIGIT+
@@ -687,12 +687,15 @@ test-only 分支在测试为真时返回测试值。`=>` 分支把真测试值�
 
 ## 项目测试入口
 
-以下命令中的 `ctest` 适用于包含测试的参考环境。`stu` 分支不分发测试，构建后需自行验证行为。
+仓库在 [`test/`](test/README.md) 目录下提供了分阶段 Python 自动化黑盒测试套件（不依赖内部 AST 子类或特定报错文本）。构建好 `./code` 与 `./build/SCHEME_INT` 后，可通过以下命令按阶段或全量运行：
 
 ```sh
 cmake -S . -B build
 cmake --build build
+python3 test/run_tests.py -v
 ```
+
+各阶段对应的驱动方式与单独复现方法见 [test/README.md](test/README.md)。
 
 ## R5RS 章节索引
 

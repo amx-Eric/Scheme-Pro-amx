@@ -6,18 +6,18 @@
 >
 > 本作业实现 [OurScheme.md](OurScheme.md) 定义的 Scheme 子集。
 
-> 助教已实现过所有程序，但是该项目还是不算完善（比如应有的测试、OurScheme.md文档的完整性验证，因为是从无到有先实现然后写的readme等内容）
+> 助教已实现过所有程序，但是该项目还是不算完善（比如测试覆盖深度、OurScheme.md文档的完整性验证，因为是从无到有先实现然后写的readme等内容）
 
 建议先阅读 [Preview.md](Preview.md)，了解 S-expression、Pair、AST 和解释器。然后概览整个README，理解各阶段的目标和要求。
 **尤其是bonus，希望大家多多支持**
 
-单环节Test暂时不会上线，这是新项目，OJ数据基本很水，没有什么特别离谱的数据
+仓库在 [`test/`](test/README.md) 目录下提供了分阶段的 Python 自动化黑盒测试，用于开发过程中快速验证与调试（OJ 测评还会包含更完整的隐藏测试数据）。
 
 在开始代码前，请确保自己已先完成 **Subtask 0：CMake 构建**
 
 各阶段的详细语义、支持范围和错误边界以 [OurScheme.md](OurScheme.md) 为最终解释；非法输入及无法执行的操作应报错，虽然我们给出exception，但**不要求错误分类、特定异常子类或消息**。良好的错误报告可以增加诊断信息帮助调试，在CR时我会检查。
 
-代码实现共 80 分：Reader 20、Analyzer 20、Evaluation 20、交互循环 5、Expander 15；Subtask 0 是后续任务的构建前提，不单独计分。CodeReview 部分 25 分。Bonus 三选一，额外 5 分每个，封顶10分，可计入CodeReview部分，总分最高 **100** 不溢出。
+代码实现共 80 分：Reader 20、Analyzer 20、Evaluation 20、交互循环 5、Expander 15；Subtask 0 是后续任务的构建前提，不单独计分。CodeReview 部分 25 分。Bonus 四选一，额外 5 分每个，封顶10分，可计入CodeReview部分，总分最高 **100** 不溢出。
 
 ## 构建和起始代码
 
@@ -55,7 +55,7 @@ CMake 是全字符串编程，所有的命令对大小写不敏感，
 CMake 命令写成 `命令名(参数...)`；参数之间用空格或换行分隔，`#` 开始是行注释。下面是独立的示例，文件名只是示意，不属于本项目：
 
 ```cmake
-cmake_minimum_required(VERSION 4.2)
+cmake_minimum_required(VERSION 4.1.2)
 project(Example LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 98)
@@ -85,6 +85,15 @@ target_link_libraries(example_app PRIVATE example_lib)
 | `UTILITY` | 库 | `src/Exception.cpp`、`src/Frame.cpp`、`src/Datum.cpp` | 无其他项目库 |
 | `SCHEME_LIB` | 库 | `src/Reader.cpp`、`src/Analyzer.cpp`、`src/Evaluator.cpp`、`src/Expander.cpp` | `UTILITY` |
 | `SCHEME_INT` | 可执行程序 | `src/main.cpp` | `SCHEME_LIB` |
+| `code` | 可执行程序 | `src/oj_main.cpp` | `SCHEME_LIB` |
+
+`code`（`src/oj_main.cpp`）是项目用于 OJ 评测和分阶段验证的驱动入口（详见 [OurScheme：OJ 驱动](OurScheme.md#38-oj-驱动)），需通过以下属性配置使其输出到仓库根目录（`${CMAKE_SOURCE_DIR}`）：
+
+```cmake
+set_target_properties(code PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
+```
+
+> 注意：`src/oj_main.cpp` 会链接全部四个阶段的公开接口，因此在完成后续 Subtask 之前，请保留 `SCHEME_LIB` 中的起始占位源文件（`src/Reader.cpp`、`src/Analyzer.cpp`、`src/Evaluator.cpp`、`src/Expander.cpp`）及头文件中的公开函数签名，不要删改或移除，否则 `code` 将无法通过编译链接。
 
 配置库和程序能找到 `include` 下的头文件，并让使用 `SCHEME_LIB` 的其他目标也能包含项目头文件、链接所需实现。保持这些目标名称，便于后续编写自己的驱动；如果需要添加`.cpp` 时，也要把它加入对应目标
 
@@ -97,8 +106,8 @@ cmake -S . -B build
 cmake --build build
 ```
 > -S 指定源码目录，-B 指定生成目录（没有会创建）。两条命令都从仓库根目录执行；改了 `CMakeLists.txt` 后可重新执行配置。
-> `build` 是生成目录，不要把自己的源码放进去。Cmake存在的目的便是把可执行文件和库文件放在源码目录之外，避免污染源码目录
-配置和构建均应成功，生成 `SCHEME_INT`。在 Linux 或其他单配置生成器下运行 `./build/SCHEME_INT`；起始程序输出未实现提示并返回非零值是预期行为，不代表构建失败。
+> `build` 是生成目录，不要把自己的源码放进去。Cmake存在的目的便是把可执行文件和库文件放在源码目录之外，避免污染源码目录（`code` 是为满足 OJ 入口约定而特意输出到 `${CMAKE_SOURCE_DIR}` 的唯一构建产物）。
+配置和构建均应成功，生成 `./build/SCHEME_INT` 和根目录下的 `./code`。在 Linux 或其他单配置生成器下运行 `./build/SCHEME_INT`；起始程序输出未实现提示并返回非零值是预期行为，不代表构建失败。运行 `./code` 后输入 `READER`（并紧接一行空或测试输入）应能正常启动并进入相应模式（未实现的阶段会输出 `ERROR`）。
 
 ## Subtask 1 — Reader：字符流 → Datum（20 分）
 
@@ -156,7 +165,7 @@ cmake --build build
 - **闭包和调用：** lambda 创建捕获定义时环境的过程；
 - **数值：** 提供 `+ - * / = < > <= >=`，支持整数与精确有理数。
 - **列表与谓词：** 提供 `cons car cdr list pair? null? list? not boolean? number? symbol? eq? equal?`。
-- **输出：**提供 `display`、`write`、`newline`。`display` 输出字符串内容，`write` 输出可读表示；输出操作返回 Void。
+- **输出：**提供 `write`、`newline`。`write` 输出可读表示，`newline` 输出换行；输出操作返回 Void（`display` 不属于本作业要求）。
 
 过程参数、数字、相等性和其他运行时规则见 [OurScheme：Evaluator](OurScheme.md#subtask-3--evaluator在环境中求值-ast)。自行检查词法遮蔽、递归、闭包、数值运算和过程调用。
 
@@ -181,7 +190,7 @@ cmake --build build
 
 在 `src/main.cpp` 中创建编译期环境和全局运行时环境，循环读取、分析、求值并输出结果，直到输入结束。环境应跨输入保留：输入 `(define x 10)` 后，下一条 `(+ x 1)` 得到 `11`。对非 Void 结果调用 Datum 的 `write` 并换行。
 
-本阶段直接将 Reader 结果交给 Analyzer；第 5 阶段再加入长期存在的 Expander。宏定义若不产生表达式，则不分析或打印结果。表达式报错后循环应能处理后续输入；输入结束时正常退出。恢复范围见 [OurScheme：输出与错误恢复](OurScheme.md#37-输出与错误恢复)。
+本阶段直接将 Reader 结果交给 Analyzer；第 5 阶段再加入长期存在的 Expander。宏定义若不产生表达式，则不分析或打印结果。正常输出应写入 `std::cout`，错误诊断信息写入 `std::cerr`；表达式报错后循环应能继续处理后续输入，并在输入结束（EOF）时返回 `0` 正常退出。在重定向或管道等非交互输入模式下，请不要向 `std::cout` 输出启动欢迎语或带动态行号的提示符，以便自动化验证可靠解析输出。恢复范围见 [OurScheme：输出与错误恢复](OurScheme.md#37-输出与错误恢复)。
 
 **C++ hints：**
 
@@ -189,7 +198,7 @@ cmake --build build
 - `std::cout`、`std::cerr` 可分别输出结果和诊断，`std::flush` 可刷新提示。
 - 区分输入结束和读取不完整 datum；不要无条件吞掉错误。
 
-## Subtask 5 — Expander：派生形式和宏（20 分）
+## Subtask 5 — Expander：派生形式和宏（15 分）
 
 在 Analyzer 之前将派生语法转换成核心表达式。展开处理的是语法 datum，完成后把 Expander 接入交互循环。
 
@@ -213,6 +222,21 @@ cmake --build build
 - `std::unordered_map` 可按名称保存宏；`std::vector` 可保持规则顺序。
 - `std::optional` 可表达匹配失败或不产生表达式的结果。
 - `std::unique_ptr` 可持有 `Expander::Impl` 的状态。
+
+## 自动化测试与调试
+
+完成 Subtask 0 并编译出 `./code`（OJ 驱动）和 `./build/SCHEME_INT`（交互循环）后，可以按任务进度使用 Python 3 运行分阶段自动化测试：
+
+```sh
+python3 test/run_tests.py --stage reader -v                 # Subtask 1（走 ./code）
+python3 test/run_tests.py --stage analyzer -v               # Subtask 2（走 ./code）
+python3 test/run_tests.py --stage evaluator --driver oj -v  # 仅完成 Subtask 3 时可先走 ./code
+python3 test/run_tests.py --stage evaluator -v              # Subtask 3 + 4（默认测 SCHEME_INT）
+python3 test/run_tests.py --stage expander -v               # Subtask 5（接入 main.cpp 后默认测 SCHEME_INT；接入前可加 --driver oj）
+python3 test/run_tests.py -v                                # 全部 5 个阶段（含 integration）
+```
+
+详细用法、单用例手动复现方法与参数说明见 [test/README.md](test/README.md)。
 
 ## Bonus — 四选一（10 分）
 
