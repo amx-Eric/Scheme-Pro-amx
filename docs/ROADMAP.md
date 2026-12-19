@@ -3,9 +3,9 @@
 > 这份文档是"项目地图 + 学习计划"，不是答案。每完成一个阶段，我们会在 `docs/` 下补一份该阶段的
 > 讲解与 CR 问答，并对照 OJ 协议自测。
 >
-> 当前状态（2026-12-14）：已合并助教的远程更新（官方 `test/` 套件 + 修订版 DELIM/约分规则 +
-> `oj_main.cpp` 修正）。**Subtask 0 与 Subtask 1（Reader）已完成**：官方 reader 用例 29/29 通过；
-> 其余阶段仍是骨架里的 `TODO`。
+> 当前状态（2026-12-19）：已合并助教两次远程更新（官方 `test/` 套件；修订版 DELIM/约分规则；
+> REPL 交互/非交互模式指南；`Datum` 访问器修复；Expander 骨架改为 pass-through）。
+> **Subtask 0 与 Subtask 1（Reader）已完成**：官方 reader 用例 29/29 通过；其余阶段仍是 `TODO`。
 
 ---
 
@@ -49,7 +49,8 @@
 - `PairDatum` 的值是 `std::pair<Datum, Datum>`；`PairDatum::write` 已经实现了
   `(a b . c)` 的打印，你直接复用。
 - `Datum` 没有默认构造函数：容器里要么 `Datum(NilAccessor::nil_datum())` 初始化，要么用 `std::optional<Datum>`。
-- `Datum::operator->()` 返回 `this`（不是 `base.get()`），所以 `d->base` 等价于 `d.base`；写代码时别被迷惑。
+- `Datum::operator->()` / `operator*()` / `get()` 在上游 `5cda0be` 被修正为返回**底层 `DatumBase`**
+  （之前错误地返回 `this`）。所以现在 `datum->getType()` 可用；取 `shared_ptr` 仍写 `datum.base`。
 
 ### 1.2 `Frame::CompileEnv`：**编译期**名字环境
 
@@ -91,6 +92,10 @@ struct CompileEnv {
 `Expander::Impl` 由你定义（建议：宏表 `unordered_map<string, Macro>` + 定义段是否结束的
 标志 + 别名表 + 计数器的唯一名生成器）。`expand_top_level` 返回 `nullopt` 表示"宏定义，
 不产生表达式"；`register_aliases(CompileEnv&)` 把定义侧别名注入分析器。
+
+> 上游 `4ca5452` 把骨架里的 `expand_top_level` 改成**原样返回 datum**（`register_aliases` 为空操作），
+> 这样核心语法还没实现 Expander 时也能跑 INTEGRATION 测试。实现 Subtask 5 时要替换掉这个
+> pass-through，行为按 OurScheme §5 来。
 
 ### 1.6 `src/oj_main.cpp`：OJ 驱动（已给，不改）
 
@@ -177,7 +182,14 @@ CR 必答：闭包为什么能让 `(make-counter 0)` 的两个 `n` 互不影响�
 
 `main.cpp`：建 `CompileEnv` + 全局 `Env` + `Expander`；循环 `read_datum → expand（第 5 阶段后）
 → analyze → evaluate`；非 Void 用 `Datum::write` 打印并换行；单个表达式异常打印诊断后继续；
-EOF 正常退出；Reader 错误后尽力恢复。
+EOF 正常退出返回 0；Reader 错误后尽力恢复。
+
+**上游 2026-12-19 新增要求（README「必看：交互模式与非交互模式」）**：REPL 要区分终端与管道/重定向：
+
+- 交互终端（`_isatty(_fileno(stdin))` / `isatty(fileno(stdin))`，跨平台用 `#ifdef _WIN32`）：
+  **先输出提示符并 `std::flush`，再 `peek()`**，否则阻塞时屏幕一片空白；
+- 非交互输入：先检查 EOF 再决定是否打印提示符，或干脆不打印；结果写 `std::cout`、诊断写 `std::cerr`，
+  出错后继续处理后续表达式，EOF 时返回 0。测试脚本会自动剥离行首 `scheme> ` 提示符。
 
 ### Subtask 5 — Expander（15）
 
