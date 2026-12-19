@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace Frame {
     namespace {
@@ -73,27 +74,36 @@ namespace Frame {
         root->introduced_aliases.insert_or_assign(introduced, original);
     }
 
-    Env::Env(std::shared_ptr<Env>)
+    Env::Env(std::shared_ptr<Env> enclosing) : parent(std::move(enclosing)) {}
+
+    Datum_Utility::Datum Env::get(int depth, int index) const
     {
-        // TODO Evaluation: initialize a runtime frame and its enclosing environment.
-        throw std::logic_error("Runtime environment is not implemented");
+        const Env* environment = this;
+        for (int level = 0; level < depth; ++level) {
+            if (!environment->parent)
+                throw std::runtime_error("environment depth out of range");
+            environment = environment->parent.get();
+        }
+        if (index < 0 || static_cast<std::size_t>(index) >= environment->slots.size())
+            throw std::runtime_error("environment slot out of range");
+        return environment->slots[static_cast<std::size_t>(index)];
     }
 
-    Datum_Utility::Datum Env::get(int, int) const
+    void Env::set(int depth, int index, Datum_Utility::Datum value)
     {
-        // TODO Evaluation: retrieve the binding at the lexical address.
-        throw std::logic_error("Runtime environment lookup is not implemented");
+        Env* environment = this;
+        for (int level = 0; level < depth; ++level) {
+            if (!environment->parent)
+                throw std::runtime_error("environment depth out of range");
+            environment = environment->parent.get();
+        }
+        if (index < 0 || static_cast<std::size_t>(index) >= environment->slots.size())
+            throw std::runtime_error("environment slot out of range");
+        environment->slots[static_cast<std::size_t>(index)] = std::move(value);
     }
 
-    void Env::set(int, int, Datum_Utility::Datum)
+    void Env::add(Datum_Utility::Datum value)
     {
-        // TODO Evaluation: update the binding at the lexical address.
-        throw std::logic_error("Runtime environment assignment is not implemented");
-    }
-
-    void Env::add(Datum_Utility::Datum)
-    {
-        // TODO Evaluation: add a binding in the current frame.
-        throw std::logic_error("Runtime environment binding is not implemented");
+        slots.push_back(std::move(value));
     }
 }
