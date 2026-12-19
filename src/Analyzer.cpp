@@ -9,18 +9,6 @@
 #include <utility>
 #include <vector>
 
-// ===========================================================================
-// AST nodes
-//
-// The Analyzer turns a Datum (which is still "syntax") into an AST (which is
-// "executable form").  Every node knows how to evaluate itself; the actual
-// runtime (Env lookup, procedure application, primitives) lives in
-// Evaluator.cpp and is filled in by the Evaluation subtask.
-//
-// Variable references store a *lexical address* (depth, index) resolved at
-// analysis time, instead of a name string.  Closure calls build one runtime
-// frame per call, so the runtime layout mirrors CompileEnv exactly.
-// ===========================================================================
 namespace {
     using namespace Datum_Utility;
     using SchemeException::Analyzer_Error;
@@ -36,7 +24,6 @@ namespace {
         return std::static_pointer_cast<SymbolDatum>(datum.base)->value;
     }
 
-    // Only #f is false in Scheme; every other value (including 0 and '()) is true.
     [[nodiscard]] bool is_truthy(const Datum& value)
     {
         if (value.getType() == Datum_Type::D_Boolean)
@@ -44,11 +31,6 @@ namespace {
         return true;
     }
 
-    // -----------------------------------------------------------------------
-    // Node definitions
-    // -----------------------------------------------------------------------
-
-    // Self-evaluating literals: booleans, numbers, characters, strings.
     class LiteralNode final : public AST::ASTNodeBase {
     public:
         explicit LiteralNode(Datum value) : value_(std::move(value)) {}
@@ -60,7 +42,6 @@ namespace {
         Datum value_;
     };
 
-    // (quote datum): the datum is returned as-is, never analyzed.
     class QuoteNode final : public AST::ASTNodeBase {
     public:
         explicit QuoteNode(Datum value) : value_(std::move(value)) {}
@@ -72,7 +53,6 @@ namespace {
         Datum value_;
     };
 
-    // A variable reference already resolved to (depth, index).
     class VariableNode final : public AST::ASTNodeBase {
     public:
         VariableNode(int depth, int index) : depth_(depth), index_(index) {}
@@ -98,7 +78,7 @@ namespace {
                 return consequent_->eval(env, tail_position);
             if (alternative_)
                 return (*alternative_)->eval(env, tail_position);
-            return Evaluator::EvalResult(void_datum());   // (if #f 1) -> Void
+            return Evaluator::EvalResult(void_datum());
         }
     private:
         AST::ASTNode test_;
@@ -121,10 +101,6 @@ namespace {
         std::vector<AST::ASTNode> expressions_;
     };
 
-    // Top-level (define name init).  The name's slot was reserved in CompileEnv
-    // before the initializer was analyzed, so the runtime appends a placeholder
-    // first and then fills it in.  This keeps the runtime slot layout in step
-    // with CompileEnv even if the initializer itself contains nested defines.
     class DefineNode final : public AST::ASTNodeBase {
     public:
         DefineNode(int depth, int index, AST::ASTNode init)
@@ -160,8 +136,6 @@ namespace {
         AST::ASTNode value_;
     };
 
-    // (lambda formals body ...): evaluating it only builds a closure that
-    // remembers the current lexical environment; the body runs on call.
     class LambdaNode final : public AST::ASTNodeBase {
     public:
         LambdaNode(std::vector<std::string> parameters,
@@ -183,9 +157,6 @@ namespace {
         std::vector<AST::ASTNode> body_;
     };
 
-    // (operator operand ...): evaluate operator and operands left to right.
-    // In tail position it returns a TailCall instead of recursing, which is
-    // what makes proper tail recursion possible in Evaluator::apply.
     class CallNode final : public AST::ASTNodeBase {
     public:
         CallNode(AST::ASTNode procedure, std::vector<AST::ASTNode> arguments)
@@ -208,14 +179,8 @@ namespace {
         std::vector<AST::ASTNode> arguments_;
     };
 
-    // -----------------------------------------------------------------------
-    // Analysis helpers
-    // -----------------------------------------------------------------------
-
     AST::ASTNode analyze_expr(const Datum& datum, Frame::CompileEnv& env);
 
-    // Walk a pair chain and collect its elements.  Returns false for improper
-    // lists such as (a . b) -- those are valid data but not a valid call form.
     [[nodiscard]] bool collect_elements(const Datum& datum, std::vector<Datum>& elements)
     {
         Datum current = datum;
@@ -234,8 +199,6 @@ namespace {
         return root;
     }
 
-    // Analyze formals and body of a lambda (shared by (lambda ...) and the
-    // (define (f ...) body ...) shorthand).
     AST::ASTNode analyze_lambda(const Datum& formals, const std::vector<Datum>& body,
                                 Frame::CompileEnv& env)
     {
@@ -252,7 +215,6 @@ namespace {
             return name;
         };
 
-        // formals is one of:  ()  |  sym  |  (x y)  |  (x y . rest)  |  (x . rest)
         Datum current = formals;
         if (current.getType() == Datum_Type::D_Symbol) {
             rest_parameter = register_parameter(current);
@@ -274,7 +236,6 @@ namespace {
         std::vector<std::string> locals = parameters;
         if (rest_parameter) locals.push_back(*rest_parameter);
 
-        // The body sees a new compile-time frame: parameters shadow outer names.
         Frame::CompileEnv child(&env, locals);
         std::vector<AST::ASTNode> body_nodes;
         body_nodes.reserve(body.size());
@@ -287,7 +248,7 @@ namespace {
 
     AST::ASTNode analyze_expr(const Datum& datum, Frame::CompileEnv& env)
     {
-        // ---- self-evaluating atoms ----------------------------------------
+
         switch (datum.getType()) {
             case Datum_Type::D_Boolean:
             case Datum_Type::D_Integer:
@@ -305,17 +266,14 @@ namespace {
             case Datum_Type::D_Pair:
                 break;
             default:
-                // (), procedures, Void ... are not expression syntax.
+
                 throw Analyzer_Error("datum is not a valid expression");
         }
 
-        // ---- a pair: special form or procedure call -----------------------
         std::vector<Datum> elements;
         if (!collect_elements(datum, elements))
             throw Analyzer_Error("improper list in expression position");
 
-        // The head is only treated as a keyword when it is a symbol.  A
-        // computed operator like ((if #t + -) 1 2) is an ordinary call.
         if (elements.front().getType() == Datum_Type::D_Symbol) {
             const std::string keyword = symbol_name(elements.front());
 
@@ -360,13 +318,13 @@ namespace {
                 const Datum* init_datum = nullptr;
 
                 if (elements[1].getType() == Datum_Type::D_Symbol) {
-                    // (define name expression)
+
                     if (elements.size() != 3)
                         throw Analyzer_Error("define expects (define name expression)");
                     name = symbol_name(elements[1]);
                     init_datum = &elements[2];
                 } else if (elements[1].getType() == Datum_Type::D_Pair) {
-                    // (define (name param ...) body ...)  [also (name . rest)]
+
                     const auto target = std::static_pointer_cast<PairDatum>(elements[1].base);
                     if (target->value.first.getType() != Datum_Type::D_Symbol)
                         throw Analyzer_Error("define name must be a symbol");
@@ -380,15 +338,13 @@ namespace {
                     throw Analyzer_Error("invalid define target");
                 }
 
-                // Duplicate top-level names are rejected; remember the slot
-                // count so a failed initializer leaves CompileEnv untouched.
                 Frame::CompileEnv* root = root_of(env);
                 if (std::find(root->local_vars.begin(), root->local_vars.end(), name) !=
                     root->local_vars.end())
                     throw Double_Definition("duplicate top-level definition of '" + name + "'");
 
                 const std::size_t previous_size = root->local_vars.size();
-                const auto [depth, index] = env.add(name);   // reserve before analyzing init
+                const auto [depth, index] = env.add(name);
 
                 std::optional<AST::ASTNode> init_node;
                 try {
@@ -397,8 +353,7 @@ namespace {
                     else
                         init_node.emplace(analyze_expr(*init_datum, env));
                 } catch (...) {
-                    // Roll back the reservation (and anything a nested top-level
-                    // define inside the initializer may have added).
+
                     while (root->local_vars.size() > previous_size)
                         root->remove_last();
                     throw;
@@ -427,12 +382,9 @@ namespace {
                 std::vector<Datum> body(elements.begin() + 2, elements.end());
                 return analyze_lambda(elements[1], body, env);
             }
-            // Any other head symbol is an ordinary variable reference
-            // (let/cond/and/or/... are handled by the Expander; if the
-            // Expander has not run, mentioning them here fails as unbound).
+
         }
 
-        // ---- ordinary procedure call: (operator operand ...) --------------
         AST::ASTNode procedure = analyze_expr(elements[0], env);
         std::vector<AST::ASTNode> arguments;
         arguments.reserve(elements.size() - 1);

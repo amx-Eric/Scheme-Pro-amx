@@ -9,12 +9,6 @@
 #include <utility>
 #include <vector>
 
-// ---------------------------------------------------------------------------
-// Small helpers shared by the Reader implementation.
-//   * make_*   : Datum construction shortcuts (Datum owns a shared_ptr)
-//   * at_line  : diagnostic suffix, e.g. " (line 3)"
-//   * digit_value : numeric value of a digit in a given radix
-// ---------------------------------------------------------------------------
 namespace {
     using namespace Datum_Utility;
 
@@ -63,7 +57,6 @@ namespace {
         return Datum(new PairDatum({std::move(car), std::move(cdr)}));
     }
 
-    // Right fold: (a b c) => Pair(a, Pair(b, Pair(c, tail))).
     [[nodiscard]] Datum make_list(const std::vector<Datum>& elements, Datum tail)
     {
         Datum result = std::move(tail);
@@ -79,7 +72,6 @@ namespace {
         return ch - 'A' + 10;
     }
 
-    // Turn a validated number token into the corresponding Datum.
     [[nodiscard]] Datum datum_from_number(const std::variant<int, std::pair<int, int>>& number)
     {
         if (const auto* integer = std::get_if<int>(&number))
@@ -124,9 +116,6 @@ namespace Lexer {
         return ch == '+' || ch == '-';
     }
 
-    // Token terminators.  OurScheme's DELIM rule (revised 2026-12) is:
-    //   EOF | WHITESPACE | '(' | ')' | '"' | ';' | '\''
-    // EOF is handled by the caller (peek() == -1), everything else lives here.
     bool CharSets::is_delimiter(char ch)
     {
         const unsigned char c = static_cast<unsigned char>(ch);
@@ -188,7 +177,7 @@ namespace Lexer {
         const std::size_t numerator_begin = position;
         while (position < text.size() && digit_check(radix, text[position]))
             ++position;
-        if (position == numerator_begin) return std::nullopt;   // empty digit body
+        if (position == numerator_begin) return std::nullopt;
         const std::string numerator_text = text.substr(numerator_begin,
                                                        position - numerator_begin);
 
@@ -204,9 +193,8 @@ namespace Lexer {
             denominator_text = text.substr(denominator_begin,
                                            position - denominator_begin);
         }
-        if (position != text.size()) return std::nullopt;       // junk such as "12abc"
+        if (position != text.size()) return std::nullopt;
 
-        // Accumulate in long long and reject anything that cannot fit in int.
         const auto parse_digits = [radix](const std::string& digits,
                                           long long limit) -> std::optional<long long> {
             long long value = 0;
@@ -234,14 +222,11 @@ namespace Lexer {
         long long value = negative ? -*numerator : *numerator;
         long long divisor = static_cast<long long>(*denominator);
 
-        // OurScheme requires rational literals to be stored in lowest terms:
-        // 6/8 -> 3/4, -6/4 -> -3/2.  gcd works on magnitudes; the sign stays
-        // on the numerator because the denominator is an unsigned digit string.
         const long long common = std::gcd(value < 0 ? -value : value, divisor);
         value /= common;
         divisor /= common;
 
-        if (divisor == 1) return static_cast<int>(value);          // 4/2 -> 2
+        if (divisor == 1) return static_cast<int>(value);
         return std::make_pair(static_cast<int>(value), static_cast<int>(divisor));
     }
 }
@@ -272,7 +257,6 @@ namespace Reader {
             }
         }
 
-        // Read a token: every character up to (but excluding) the next delimiter.
         std::string read_token(CharStream& stream)
         {
             std::string token;
@@ -323,7 +307,7 @@ namespace Reader {
                     const bool dotted_separator =
                         next == -1 || Lexer::CharSets::is_delimiter(static_cast<char>(next));
                     if (!dotted_separator) {
-                        // A token that merely starts with '.', e.g. "...".
+
                         const std::string token = "." + read_token(stream);
                         if (Lexer::validSymbol(token)) {
                             elements.push_back(make_symbol(token));
