@@ -1,9 +1,77 @@
+#include "Analyzer.h"
+#include "Evaluator.h"
+#include "Reader.h"
+
+#include <cctype>
+#include <cstdio>
+#include <exception>
 #include <iostream>
+#include <memory>
+
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+
+namespace {
+    using namespace Datum_Utility;
+
+    bool skip_trivia(Reader::CharStream& input)
+    {
+        while (input.peek() != -1) {
+            const int character = input.peek();
+            if (std::isspace(static_cast<unsigned char>(character))) {
+                input.get();
+            } else if (character == ';') {
+                while (input.peek() != -1 && input.get() != '\n') {}
+            } else {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool standard_input_is_interactive()
+    {
+#ifdef _WIN32
+        return _isatty(_fileno(stdin)) != 0;
+#else
+        return isatty(fileno(stdin)) != 0;
+#endif
+    }
+}
 
 int main()
 {
-    // TODO main interactive loop: connect Reader, Analyzer and Evaluation.
-    // After Subtask 5, expand each datum before analysis.
-    std::cerr << "TODO main interactive loop: not implemented\n";
-    return 1;
+    const bool interactive = standard_input_is_interactive();
+
+    Frame::CompileEnv compile_environment;
+    const auto environment = Evaluator::make_global_environment(compile_environment);
+    Reader::CharStream input(std::cin);
+
+    for (;;) {
+        if (interactive)
+            std::cout << "scheme> " << std::flush;
+
+        if (!skip_trivia(input))
+            break;
+
+        if (!interactive)
+            std::cout << "scheme> " << std::flush;
+
+        try {
+            const Datum source = Reader::read_datum(input);
+            const auto ast = Analyzer::analyze(source, compile_environment);
+            const Datum value = Evaluator::evaluate(*ast.get(), *environment, true);
+            if (value.getType() != Datum_Type::D_Void) {
+                value.base->write(std::cout);
+                std::cout << '\n';
+            }
+        } catch (const std::exception& error) {
+            std::cerr << "error: " << error.what() << '\n';
+        }
+    }
+
+    return 0;
 }
