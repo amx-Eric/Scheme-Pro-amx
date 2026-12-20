@@ -1,5 +1,6 @@
 #include "Analyzer.h"
 #include "Evaluator.h"
+#include "Expander.h"
 #include "Reader.h"
 
 #include <cctype>
@@ -48,6 +49,7 @@ int main()
 
     Frame::CompileEnv compile_environment;
     const auto environment = Evaluator::make_global_environment(compile_environment);
+    Expander::Expander expander;
     Reader::CharStream input(std::cin);
 
     for (;;) {
@@ -62,7 +64,11 @@ int main()
 
         try {
             const Datum source = Reader::read_datum(input);
-            const auto ast = Analyzer::analyze(source, compile_environment);
+            const auto expanded = expander.expand_top_level(source);
+            if (!expanded)
+                continue;
+            expander.register_aliases(compile_environment);
+            const auto ast = Analyzer::analyze(*expanded, compile_environment);
             const Datum value = Evaluator::evaluate(*ast.get(), *environment, true);
             if (value.getType() != Datum_Type::D_Void) {
                 value.base->write(std::cout);
