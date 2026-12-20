@@ -45,6 +45,7 @@ namespace {
 
 int main()
 {
+    // Bonus A: proper tail recursion
     const bool interactive = standard_input_is_interactive();
 
     Frame::CompileEnv compile_environment;
